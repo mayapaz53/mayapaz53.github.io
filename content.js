@@ -8,8 +8,9 @@ window.SITE = {
   name: "Maya Paz",
   role: "3D Character Animator",
 
-  // Short line under the name on the main page
-  tagline: "Giving characters weight, timing and a little bit of soul.",
+  // The big headline on the main page (the small video appears after the last word).
+  // Words between *stars* pop in one after another with a little jump.
+  headline: "Giving characters *weight,* *timing* *&* *soul*",
 
   // ---------- ABOUT ----------
   aboutTitle: "Hi, I'm Maya.",
@@ -46,6 +47,6 @@ window.SITE = {
     videoHD: "samurai-1080.mp4",
     poster: "samurai.jpg",
     lastFrame: "samurai-last.jpg",
-    target: { x: 35.9, y: 53.2 }
+    target: { x: 35.96, y: 52.68 }
   }
 };
