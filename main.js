@@ -24,13 +24,11 @@
   if (S.name) {
     var parts = S.name.split(" ");
     var introLines = $$(".intro__title .line > span");
-    var heroLines = $$(".hero__name [data-split]");
     if (parts.length >= 2) {
-      introLines[0].textContent = heroLines[0].textContent = parts[0];
-      introLines[1].textContent = heroLines[1].textContent = parts.slice(1).join(" ");
+      introLines[0].textContent = parts[0];
+      introLines[1].textContent = parts.slice(1).join(" ");
     }
   }
-  $("[data-tagline]").textContent = S.tagline || "";
 
   // about
   var aboutTitle = $("[data-about-title]");
@@ -51,17 +49,37 @@
   $("[data-year]").textContent = new Date().getFullYear();
 
   // marquee
-  var words = [S.role].concat(S.focus || [], S.tools || []).filter(Boolean);
+  // "Maya" alone reads like her name, so the marquee says "Maya Software"
+  var words = [S.role].concat(S.focus || [], (S.tools || []).map(function (t) {
+    return /^maya$/i.test(String(t).trim()) ? "Maya Software" : t; })).filter(Boolean);
   var chunk = words.map(function (w) { return "<span>" + esc(w) + " <i>✦</i></span>"; }).join("");
   $(".marquee__track").innerHTML = chunk + chunk + chunk + chunk;
 
-  // split hero letters
-  var ci = 0;
-  $$(".hero__name [data-split]").forEach(function (el) {
-    el.innerHTML = el.textContent.split("").map(function (c) {
-      return '<span class="char" style="--i:' + (ci++) + '">' + (c === " " ? "&nbsp;" : esc(c)) + "</span>";
-    }).join("");
-  });
+  // hero headline: words rise in; *starred* words pop in one after another;
+  // the small video sits right after the last word
+  (function () {
+    var head = $("[data-headline]");
+    var text = S.headline || S.tagline || "";
+    var peekEl = $(".hero__peek", head);
+    head.setAttribute("aria-label", text.replace(/\*/g, ""));
+    var words = text.split(/\s+/).filter(Boolean);
+    var plain = words.filter(function (w) { return !/^\*.*\*$/.test(w); }).length;
+    var pi = 0;
+    var wrap = function (w, i) {
+      var pop = /^\*.*\*$/.test(w);
+      if (pop) w = w.slice(1, -1);
+      var cls = "w w--pop";   // every word jumps in (the *stars* are kept only for compatibility)
+      var style = pop ? "--j:" + (pi++) + ";--n:" + plain : "--i:" + i;
+      return '<span class="' + cls + '"><span class="w__in" style="' + style + '">' + esc(w) + "</span></span>";
+    };
+    // keep the last two words and the video together on one line ("& soul [video]")
+    var cut = Math.max(0, words.length - 2);
+    var html = words.slice(0, cut).map(function (w, i) { return wrap(w, i) + " "; }).join("") +
+      '<span class="w-last">' + words.slice(cut).map(function (w, j) { return wrap(w, cut + j); }).join(" ") + "</span>";
+    head.innerHTML = html;
+    var lastBox = $(".w-last", head) || head;
+    lastBox.appendChild(peekEl);
+  })();
 
   // works grid
   var grid = $("[data-works]");
@@ -72,12 +90,11 @@
   if (halves % 2 === 1 && !layout[works.length - 1]) layout[works.length - 1] = true;
 
   grid.innerHTML = works.map(function (w, i) {
-    var num = pad(i + 1, 2) + " / " + pad(works.length, 2);
     return '<article class="work reveal' + (layout[i] ? " work--wide" : "") + '" tabindex="0" role="button" data-i="' + i + '" aria-label="Play work ' + (i + 1) + (w.title ? ": " + esc(w.title) : "") + '">' +
       '<div class="work__media">' +
       (w.poster ? '<img src="' + esc(w.poster) + '" alt="" loading="lazy" decoding="async">' : "") +
       '<video muted loop playsinline preload="none" data-src="' + esc(w.video) + '"></video>' +
-      '<div class="work__bar"><span class="work__idx">' + num + '</span><span class="work__cta">▶ Watch</span></div>' +
+      '<div class="work__bar"><span class="work__cta">▶ Watch</span></div>' +
       "</div>" +
       (w.title ? '<h3 class="work__title">' + esc(w.title) + "</h3>" : "") +
       "</article>";
@@ -174,6 +191,7 @@
     inCubic: function (t) { return t * t * t; },
     inExpo: function (t) { return t === 0 ? 0 : Math.pow(2, 10 * t - 10); },
     outExpo: function (t) { return t === 1 ? 1 : 1 - Math.pow(2, -10 * t); },
+    outCubic: function (t) { return 1 - Math.pow(1 - t, 3); },
     inOutCubic: function (t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
   };
 
@@ -186,24 +204,94 @@
     })(t0);
   }
 
+  // The dive goes into the black line of the upper eyelashes, at the middle of the eye.
+  // Measured on the last frame (pixels of a 1920x1080 frame): centre, half thickness, tilt.
+  var LASH = { x: 690.5, y: 568.9, half: 1.24, angle: -26 };
+
+  // The dive is drawn on a canvas: browsers drop a <video> layer at extreme zoom,
+  // a canvas only ever draws the small visible piece, so the zoom can go "infinite".
+  var lastImg = new Image();
+  if (I.lastFrame) lastImg.src = I.lastFrame;
+
   function zoom() {
     var e = eyePoint();
-    var diag = Math.hypot(e.W, e.H) * 1.1;
-    iv.style.transformOrigin = e.x + "px " + e.y + "px";
-    var maxScale = 26;
+    var diag = Math.hypot(e.W, e.H);
+    var vw = iv.videoWidth || 1920, vh = iv.videoHeight || 1080;
+    var base = Math.max(e.W / vw, e.H / vh);          // video px -> screen px at scale 1
+    iv.pause();
 
-    // 1) camera pushes into the eye, the pupil (ink) swallows the screen
-    animate(1500, function (t) {
-      var s = 1 + (maxScale - 1) * ease.inExpo(t);
-      iv.style.transform = "scale(" + s + ")";
-      var k = Math.max(0, (t - 0.45) / 0.55);
-      var r = diag * ease.inCubic(k);
-      veil.style.opacity = 1;
-      veil.style.background = "radial-gradient(circle at " + e.x + "px " + e.y + "px, #0B0B0C " + r + "px, rgba(11,11,12,0) " + (r + 2 + 40 * k) + "px)";
+    // canvas that replaces the video for the dive
+    var src = (lastImg.complete && lastImg.naturalWidth) ? lastImg : iv;
+    var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    var cv = document.createElement("canvas");
+    cv.className = "intro__canvas";
+    cv.width = Math.round(e.W * dpr); cv.height = Math.round(e.H * dpr);
+    var ctx = cv.getContext("2d");
+    var rw = vw * base, rh = vh * base;
+    var unit = rw / 1920;                              // 1 frame px (1920 wide) -> screen px
+    var ox = (e.W - rw) * objX(), oy = (e.H - rh) * 0.5;
+    var lx = ox + LASH.x * unit, ly = oy + LASH.y * unit, lh = LASH.half * unit;
+    var ang = LASH.angle * Math.PI / 180;
+    iv.parentNode.appendChild(cv);
+
+    // cam = where the dive point sits on screen (framed to the centre early on)
+    var cam = { x: e.x, y: e.y };
+    // s = camera zoom, swell = how much the black line thickens toward us, a = its strength
+    function draw(s, swell, a) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = "#9b9b9b";
+      ctx.fillRect(0, 0, e.W, e.H);
+      ctx.translate(cam.x, cam.y);
+      ctx.scale(s, s);
+      ctx.translate(-e.x, -e.y);
+      ctx.imageSmoothingEnabled = true;
+      try { ctx.drawImage(src, ox, oy, rw, rh); } catch (err) { /* frame not ready */ }
+      if (a > 0) {
+        // deepen the lash line to pure black: a soft ellipse lying along the lash,
+        // short enough to stay inside the lash (never past the corner of the eye)
+        var h = lh * swell * 1.5, L = 7 * unit * swell;
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(ang);
+        ctx.scale(L / h, 1);
+        var g = ctx.createRadialGradient(0, 0, 0, 0, 0, h);
+        g.addColorStop(0, "rgba(8,6,6,1)");
+        g.addColorStop(0.55, "rgba(8,6,6,1)");
+        g.addColorStop(1, "rgba(8,6,6,0)");
+        ctx.globalAlpha = a;
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, h, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    draw(1, 1, 0);
+    iv.style.visibility = "hidden";
+    veil.style.opacity = 1;
+
+    // straight dive: the eye point stays exactly where it is on screen (no pan);
+    // dive until the black line covers the whole screen (measured across the line)
+    var cx = e.x, cy = e.y, sn = Math.sin(ang), cs = Math.cos(ang), need = 0;
+    [[0, 0], [e.W, 0], [0, e.H], [e.W, e.H]].forEach(function (q) {
+      need = Math.max(need, Math.abs(-sn * (q[0] - cx) + cs * (q[1] - cy)));
+    });
+    var Send = (need * 1.25) / (lh * 1.2);
+    var lnS = Math.log(Send);
+
+    animate(1361, function (t) {   // dive length (ms)
+      var p = Math.pow(t, 2.4);
+      var s = Math.exp(lnS * p);                       // smooth, accelerating straight push
+      var a = ease.inOutCubic(Math.max(0, Math.min(1, (t - 0.55) / 0.3)));
+      var swell = 1 + 0.2 * ease.inCubic(Math.max(0, (t - 0.7) / 0.3));   // the line comes toward us a little
+      var dark = ease.inCubic(t);
+      draw(s, swell, a);
+      cv.style.filter = "blur(" + (3 * ease.inCubic(Math.max(0, (t - 0.5) / 0.5))).toFixed(2) + "px) brightness(" + (1 - dark * 0.25).toFixed(3) + ")";
+      var R = diag * (1.25 - 0.8 * dark);
+      veil.style.background = "radial-gradient(circle at " + cam.x + "px " + cam.y + "px, rgba(11,11,12,0) " + (R * 0.35) + "px, rgba(11,11,12," + (0.85 * dark).toFixed(3) + ") " + R + "px)";
     }, function () {
       veil.style.background = "#0B0B0C";
-      iv.pause();
-      reveal(e, diag);
+      reveal({ x: cam.x, y: cam.y, W: e.W, H: e.H }, diag * 1.1);
     });
   }
 
