@@ -16,10 +16,10 @@ window.SITE = {
   aboutTitle: "Hi, I'm Maya.",
   aboutText: [
     "I'm a 3D character animator who loves finding the moment a character stops moving and starts feeling.",
-    "From body mechanics to quiet acting beats, I animate in Maya and bring scenes to life in Unreal Engine."
+    "I specialize in body mechanics & acting, using Autodesk Maya & Unreal Engine."
   ],
   tools: ["Maya", "Unreal Engine"],
-  focus: ["Character animation", "Body mechanics", "Acting & pantomime"],
+  focus: ["Character animation", "Body mechanics", "Acting"],
 
   // ---------- CONTACT ----------
   email: "mayapaz53@gmail.com",
